@@ -1,7 +1,44 @@
 export function entries<T extends Record<string, any>>(
-  obj: T
+  obj: T,
 ): Array<[keyof T, T[keyof T]]> {
   return Object.entries(obj)
 }
 
 export type satisfy<base, t extends base> = t
+
+/**
+ * Returns key paths to object leaves that match the given filter type
+ */
+export type keypaths<T, filter> =
+  _keypaths<filterObject<T, filter>> extends never
+    ? never
+    : _keypaths<filterObject<T, filter>> extends `.${infer inner}`
+      ? inner
+      : never
+
+// Source - https://stackoverflow.com/a/77978572
+// Posted by jcalz
+// Retrieved 2026-12-03, License - CC BY-SA 4.0
+type _keypaths<T> = T extends never
+  ? never
+  : T extends Record<string | number, unknown>
+    ? {
+        [K in (string | number) & keyof T]: `${
+          | `.${K}`
+          | (`${K}` extends `${number}`
+              ? `[${K}]`
+              : never)}${"" | _keypaths<T[K]>}`
+      }[(string | number) & keyof T]
+    : never
+
+export type filterObject<T, F> = T extends F
+  ? T
+  : T extends Record<string | number, unknown>
+    ? { [K in keyof T]: filterObject<T[K], F> }[keyof T] extends never
+      ? never
+      : {
+          [Kf in {
+            [K in keyof T]: filterObject<T[K], F> extends never ? never : K
+          }[keyof T]]: filterObject<T[Kf], F>
+        }
+    : never
