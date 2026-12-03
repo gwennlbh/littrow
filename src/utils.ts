@@ -42,3 +42,13 @@ export type filterObject<T, F> = T extends F
           }[keyof T]]: filterObject<T[Kf], F>
         }
     : never
+
+export type accessAtKeypath<obj, path extends string> = path extends ""
+  ? obj
+  : obj extends Record<path, unknown>
+    ? obj[path]
+    : path extends `${infer current}.${infer rest}`
+      ? obj extends Record<current, unknown>
+        ? accessAtKeypath<obj[current], rest>
+        : never
+      : never

@@ -1,12 +1,17 @@
 import { StandardSchemaV1 } from "./standardschema"
 import { type } from "arktype"
-import { keypaths } from "./utils"
+import { openDB, type IDBPDatabase } from "idb"
+import { accessAtKeypath, keypaths } from "./utils"
 
 type Indexable = string | number | boolean | null | undefined
 
 type IndexExpression<Obj> =
   | keypaths<Obj, Indexable>
   | `${keypaths<Obj, Indexable[]>}[]`
+
+type IndexExpressionToKeypath<E extends string> = E extends `${infer inner}[]`
+  ? inner
+  : E
 
 export type TableIndex<Obj> = {
   name: string
@@ -19,41 +24,73 @@ export type TableIndex<Obj> = {
 export class Table<
   //   Name extends string,
   Sch extends StandardSchemaV1,
-  Index extends IndexExpression<StandardSchemaV1.InferInput<Sch>>,
+  const PrimaryIndex extends string,
+  const Index extends string,
 > {
   constructor(
     // public name: Name,
     public config: {
       documents: Sch
       reactivity?: "none" | "svelte"
-      indexes: Index[]
+      indexes: [
+        PrimaryIndex & keypaths<StandardSchemaV1.InferInput<Sch>, Indexable>,
+        ...(Index[] & IndexExpression<StandardSchemaV1.InferInput<Sch>>[]),
+      ]
     },
   ) {}
 }
 
-type DatabaseSchema<
-  Names extends string,
-  Schemas extends Record<Names, StandardSchemaV1>,
-  Indexes extends {
-    [Name in Names]: IndexExpression<StandardSchemaV1.InferInput<Schemas[Name]>>
-  },
-> = {
-  [Name in Names]: Table<Schemas[Name], Indexes[Name]>
-}
+type AnyTable = Table<any, any, any>
 
-export class Littrow<
-  Names extends string,
-  Schemas extends Record<Names, StandardSchemaV1>,
-  Indexes extends {
-    [Name in Names]: IndexExpression<StandardSchemaV1.InferInput<Schemas[Name]>>
-  },
-  Sch extends DatabaseSchema<Names, Schemas, Indexes>,
-> {
+export class Littrow<Sch extends Record<string, AnyTable>> {
   constructor(
     public config: {
       schema: Sch
     },
   ) {}
+
+  #handle:
+    | undefined
+    | IDBPDatabase<{
+        [name in keyof Sch]: {
+          key: accessAtKeypath<
+            Documents<Sch>[name],
+            SchemaPrimaryKey<Sch>[name]
+          >
+          value: Documents<Sch>[name]
+          indexes: {
+            [Index in SchemaIndexes<Sch>[name]]: accessAtKeypath<
+              Documents<Sch>[name],
+              Index
+            >
+          }
+        }
+      }>
+
+  async open() {
+    if (this.#handle) return
+    this.#handle = await openDB("database", 1)
+  }
+}
+
+export type SchemaNames<Sch> = keyof Sch & string
+
+export type SchemaSchemas<Sch> = {
+  [K in keyof Sch]: Sch[K] extends Table<infer S, any, any> ? S : never
+}
+
+export type SchemaIndexes<Sch> = {
+  [K in keyof Sch]: Sch[K] extends Table<any, any, infer I> ? I : never
+}
+
+export type SchemaPrimaryKey<Sch> = {
+  [K in keyof Sch]: Sch[K] extends Table<any, infer I, any> ? I : never
+}
+
+export type Documents<Sch> = {
+  [K in keyof SchemaSchemas<Sch>]: StandardSchemaV1.InferInput<
+    SchemaSchemas<Sch>[K]
+  >
 }
 
 const db = new Littrow({
