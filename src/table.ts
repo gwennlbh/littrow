@@ -6,7 +6,7 @@ import { keypaths } from "./utils"
 export function table<
   O extends StandardSchemaV1,
   const primaryKey extends string,
-  const index extends string = never,
+  const index extends string,
 >(config: TableConfig<O, primaryKey, index>) {
   return new Table(config)
 }
@@ -32,6 +32,11 @@ export class Table<
     instance.#setup = setup
     return instance
   }
+
+  // Does a key range search over the index
+  // with a open-bounds search
+  // bounds are prefix & prefix+\uFFFF
+  async *search(prefix: string & IndexValue<Sch, PrimaryIndex>) {}
 
   async *list(...query: [] | [IDBKeyRange] | [Index, IDBKeyRange]) {
     const tx = await this.transaction("readonly")
@@ -168,7 +173,7 @@ export class Table<
   }
 
   /**
-   * Throws if some keys are not found 
+   * Throws if some keys are not found
    */
   async getAllOrThrow(keys: IndexValue<Sch, PrimaryIndex>[]) {
     const results = await this.getAll(keys)
@@ -304,5 +309,7 @@ export type TableSetup<
   // handle: IDBPDatabase<SchemaToIDB<{[N in StoreName]:  }>>
   handle: IDBPDatabase
   objectStoreName: StoreName
-  transaction: IDBPTransaction<unknown, [StoreName], TransactionMode>
+  transaction?:
+    | undefined
+    | IDBPTransaction<unknown, [StoreName], TransactionMode>
 }

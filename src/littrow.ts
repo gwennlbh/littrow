@@ -1,6 +1,5 @@
 import { openDB, type IDBPDatabase } from "idb"
-import { accessAtKeypath, entries, fromEntries } from "./utils"
-import { IndexExpressionToKeypath, Table } from "./table"
+import { Migration } from "./migrations"
 import {
   DatabaseSchema,
   Documents,
@@ -10,7 +9,8 @@ import {
   SchemaSchemas,
   TableNames,
 } from "./schema"
-import { Migration } from "./migrations"
+import { Table } from "./table"
+import { accessAtKeypath, entries, fromEntries } from "./utils"
 
 export class Littrow<S extends DatabaseSchema> {
   constructor(
@@ -27,8 +27,33 @@ export class Littrow<S extends DatabaseSchema> {
   async open() {
     if (this.#handle) return this
     this.#handle = await openDB(this.config.databaseName ?? "database", 1, {
-      upgrade: async (_, oldVersion, newVersion, tx) => {
+      upgrade: async (db, oldVersion, newVersion, tx) => {
         if (!newVersion) return
+
+        const existingStores = [...db.objectStoreNames] as string[]
+
+        // Create missing object stores
+        for (const entry of entries(this.config.schema)) {
+          const [name, { config }] = entry as [string, S[keyof S]]
+          const [primary, ...other] = config.indexes as string[]
+
+          if (!existingStores.includes(name)) {
+            db.createObjectStore(name, {
+              keyPath: primary,
+            })
+          }
+
+          // Create missing indexes
+          const existing = [...tx.objectStore(name).indexNames]
+
+          for (const index of other) {
+            if (existing.includes(index)) continue
+
+            tx.objectStore(name).createIndex(index, index.replace("[]", ""), {
+              multiEntry: index.includes("[]"),
+            })
+          }
+        }
 
         const migrations = this.config.migrations
           .filter((migration) => migration.oldVersion <= oldVersion)

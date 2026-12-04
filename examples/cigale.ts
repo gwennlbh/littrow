@@ -1,5 +1,6 @@
 import { Littrow, table } from "../src/lib"
 import { type } from "arktype"
+import { Migration } from "../src/migrations"
 
 const ID = type("/^[\w_]+$/")
 
@@ -186,8 +187,8 @@ const MetadataWithoutID = type({
 })
 
 const Metadata = table({
-  indexes: ["id"],
-  documents: MetadataWithoutID.and({ id: NSID }),
+  indexes: ["id", "protocolId"],
+  documents: MetadataWithoutID.and({ id: NSID, protocolId: ID }),
 })
 
 const ProtocolWithoutMetadata = type({
@@ -207,7 +208,7 @@ const ProtocolWithoutMetadata = type({
 })
 
 const Protocol = table({
-  indexes: ["id"],
+  indexes: ["id", "metadata[]"],
   documents: ProtocolWithoutMetadata.and({
     metadata: NSID.array(),
   }),
@@ -226,16 +227,36 @@ const Settings = table({
   }),
 })
 
+const schema = {
+  ImageFile,
+  Image,
+  Observation,
+  Settings,
+  Protocol,
+  Metadata,
+  Numbered: table({
+    indexes: ["id", "title"],
+    documents: type({ id: "number.integer > 0", title: "string" }),
+  }),
+}
+
+type Schema = typeof schema
+
+const migrations: Migration<Schema>[] = [
+  {
+    oldVersion: 1,
+    async do(tx) {},
+  },
+]
+
 async function main() {
-  const db = await new Littrow({
-    schema: { ImageFile, Image, Observation, Settings, Protocol, Metadata },
-    version: 1,
-    migrations: [],
-  }).open()
+  const db = await new Littrow({ version: 2, schema, migrations }).open()
 
   const obs = await db.tables.Observation.getOrThrow("haha")
   const images = await db.tables.Image.getAllOrThrow(obs.images)
 
   const p = await db.tables.Protocol.getOrThrow("grgr__fahahh")
   const defs = await db.tables.Metadata.getAllOrThrow(p.metadata)
+
+  for await (const result of db.tables.Observation.search(""))
 }

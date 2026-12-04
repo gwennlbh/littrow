@@ -4,6 +4,10 @@ export function entries<T extends Record<string, any>>(
   return Object.entries(obj)
 }
 
+export function keys<T extends Record<string, unknown>>(obj: T): (keyof T & string)[] {
+  return Object.keys(obj)
+}
+
 export function fromEntries<K extends string | number, V>(
   entries: Iterable<[K, V]>,
 ): Record<K, V> {
