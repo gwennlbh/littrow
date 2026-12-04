@@ -3,6 +3,8 @@ import { type } from "arktype"
 
 const ID = type("/^[\w_]+$/")
 
+const NSID = type("/^.+__.+$/" as type.cast<`${string}__${string}`>)
+
 /**
  * Between 0 and 1
  */
@@ -185,11 +187,11 @@ const MetadataWithoutID = type({
 
 const Metadata = table({
   indexes: ["id"],
-  documents: MetadataWithoutID.and({ id: ID }),
+  documents: MetadataWithoutID.and({ id: NSID }),
 })
 
 const ProtocolWithoutMetadata = type({
-  id: ID.describe(
+  id: NSID.describe(
     "Identifiant unique pour le protocole. On conseille de mettre une partie qui vous identifie dans cet identifiant, car il doit être globalement unique. Par exemple, mon-organisation.mon-protocole",
   ),
   name: ["string", "@", "Nom du protocole"],
@@ -207,7 +209,7 @@ const ProtocolWithoutMetadata = type({
 const Protocol = table({
   indexes: ["id"],
   documents: ProtocolWithoutMetadata.and({
-    metadata: ID.array(),
+    metadata: NSID.array(),
   }),
 })
 
@@ -231,9 +233,9 @@ async function main() {
     migrations: [],
   }).open()
 
-  const images = db.tables.Image
+  const obs = await db.tables.Observation.getOrThrow("haha")
+  const images = await db.tables.Image.getAllOrThrow(obs.images)
 
-  for await (const image of images.list()) {
-
-  }
+  const p = await db.tables.Protocol.getOrThrow("grgr__fahahh")
+  const defs = await db.tables.Metadata.getAllOrThrow(p.metadata)
 }
