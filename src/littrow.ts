@@ -1,11 +1,14 @@
 import { openDB, type IDBPDatabase } from "idb"
 import { accessAtKeypath, entries, fromEntries } from "./utils"
-import { IndexExpressionToKeypath } from "./table"
+import { IndexExpressionToKeypath, Table } from "./table"
 import {
   DatabaseSchema,
   Documents,
+  SchemaExtraIndexes,
   SchemaIndexes,
   SchemaPrimaryKey,
+  SchemaSchemas,
+  TableNames,
 } from "./schema"
 import { Migration } from "./migrations"
 
@@ -22,7 +25,7 @@ export class Littrow<S extends DatabaseSchema> {
   #handle: undefined | SchemaToIDB<S>
 
   async open() {
-    if (this.#handle) return
+    if (this.#handle) return this
     this.#handle = await openDB(this.config.databaseName ?? "database", 1, {
       upgrade: async (_, oldVersion, newVersion, tx) => {
         if (!newVersion) return
@@ -51,11 +54,23 @@ export class Littrow<S extends DatabaseSchema> {
     return this.#handle
   }
 
-  get tables() {
+  get tables(): {
+    [Name in TableNames<S>]: Table<
+      SchemaSchemas<S>[Name],
+      SchemaPrimaryKey<S>[Name],
+      SchemaExtraIndexes<S>[Name]
+    >
+  } {
     return fromEntries(
       entries(this.config.schema).map(
         ([name, table]) =>
-          [name, table.withDatabaseHandle(this.handle)] as const,
+          [
+            name,
+            table.setup({
+              handle: this.handle,
+              objectStoreName: name,
+            }),
+          ] as const,
       ),
     )
   }

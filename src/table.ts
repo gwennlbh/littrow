@@ -32,22 +32,80 @@ export type TableConfig<
   ]
 }
 
+export type TableSetup = { handle: IDBPDatabase; objectStoreName: string }
+
 export class Table<
   Sch extends StandardSchemaV1,
   const PrimaryIndex extends string,
   const Index extends string = never,
 > {
-  #handle: IDBPDatabase | undefined
+  #setup: TableSetup | undefined
 
   constructor(
     // public name: Name,
     public config: TableConfig<Sch, PrimaryIndex, Index>,
   ) {}
 
-  withDatabaseHandle(handle: IDBPDatabase) {
+  setup(setup: TableSetup) {
     const instance = new Table(this.config)
-    instance.#handle = handle
+    instance.#setup = setup
     return instance
+  }
+
+  get UninitializedError() {
+    return new Error("Table is not initialized.")
+  }
+
+  get #idb() {
+    if (!this.#setup) throw this.UninitializedError
+    return this.#setup.handle
+  }
+
+  get #storeName() {
+    if (!this.#setup) throw this.UninitializedError
+    return this.#setup.objectStoreName
+  }
+
+  async validateOrThrow(
+    object: unknown,
+  ): Promise<Awaited<StandardSchemaV1.InferOutput<Sch>>> {
+    const validate = await this.config.documents["~standard"].validate(object)
+
+    if (validate.issues) {
+      throw new Error(
+        validate.issues
+          .map((issue) => `- ${issue.path}: ${issue.message}`)
+          .join("\n"),
+      )
+    }
+
+    // @ts-expect-error idk why
+    return validate.value
+  }
+
+  async *list(...query: [] | [IDBKeyRange] | [Index, IDBKeyRange]) {
+    const tx = this.#idb.transaction(this.#storeName, "readonly")
+
+    const [rangeOrIndex, indexRange] = query
+
+    if (!indexRange) {
+      const cursor = await tx.store.openCursor(rangeOrIndex)
+      if (!cursor) return
+
+      for await (const object of cursor) {
+        yield this.validateOrThrow(object)
+      }
+
+      return
+    }
+
+    const index = tx.store.index(rangeOrIndex as Index)
+    const cursor = await index.openCursor(indexRange)
+    if (!cursor) return
+
+    for await (const object of cursor) {
+      yield this.validateOrThrow(object)
+    }
   }
 }
 

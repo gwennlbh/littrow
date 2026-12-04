@@ -1,6 +1,6 @@
 export function entries<T extends Record<string, any>>(
   obj: T,
-): Array<[keyof T, T[keyof T]]> {
+): Array<[keyof T & (string | number), T[keyof T]]> {
   return Object.entries(obj)
 }
 

@@ -230,4 +230,10 @@ async function main() {
     version: 1,
     migrations: [],
   }).open()
+
+  const images = db.tables.Image
+
+  for await (const image of images.list()) {
+
+  }
 }
