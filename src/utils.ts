@@ -4,6 +4,13 @@ export function entries<T extends Record<string, any>>(
   return Object.entries(obj)
 }
 
+export function fromEntries<K extends string | number, V>(
+  entries: Iterable<[K, V]>,
+): Record<K, V> {
+  // @ts-expect-error typescripts native type is not strong enough
+  return Object.fromEntries(entries)
+}
+
 export type satisfy<base, t extends base> = t
 
 /**

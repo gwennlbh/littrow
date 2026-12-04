@@ -1,7 +1,7 @@
-import { table, Littrow } from "../src/lib"
+import { Littrow, table } from "../src/lib"
 import { type } from "arktype"
 
-const ID = type(/[\w_]+/)
+const ID = type("/^[\w_]+$/")
 
 /**
  * Between 0 and 1
@@ -30,37 +30,37 @@ const MetadataValues = type({
   "[/[a-z0-9_]+/]": MetadataValue,
 })
 
-const ImageFile = table(
-  ["id"],
-  type({
+const ImageFile = table({
+  indexes: ["id"],
+  documents: type({
     /** ID of the associated Image object */
     id: ID,
     bytes: "ArrayBuffer",
-  })
-)
+  }),
+})
 
-const Image = table(
-  ["id", "addedAt"],
-  type({
+const Image = table({
+  indexes: ["id", "addedAt"],
+  documents: type({
     id: /\d+(_\d+)*/,
     filename: "string",
     addedAt: "string.date.iso.parse",
     metadata: MetadataValues,
     contentType: /\w+\/\w+/,
     bufferExists: "boolean",
-  })
-)
+  }),
+})
 
-const Observation = table(
-  ["id", "addedAt"],
-  type({
+const Observation = table({
+  indexes: ["id", "addedAt"],
+  documents: type({
     id: ID,
     label: "string",
     addedAt: "string.date.iso.parse",
     metadataOverrides: MetadataValues,
     images: ID.array(),
-  })
-)
+  }),
+})
 
 const MetadataType = type("'string'", "@", "du texte")
   .or(type("'boolean'", "@", "un booléen (vrai ou faux)"))
@@ -70,23 +70,23 @@ const MetadataType = type("'string'", "@", "du texte")
     type(
       "'enum'",
       "@",
-      "un ensemble de valeur fixes. Utiliser 'options' sur la définition d'une métadonnée pour préciser les valeurs possibles"
-    )
+      "un ensemble de valeur fixes. Utiliser 'options' sur la définition d'une métadonnée pour préciser les valeurs possibles",
+    ),
   )
   .or(type("'date'", "@", "une date"))
   .or(
     type(
       "'location'",
       "@",
-      "un objet avec deux nombres, `latitude` et `longitude`"
-    )
+      "un objet avec deux nombres, `latitude` et `longitude`",
+    ),
   )
   .or(
     type(
       "'boundingbox'",
       "@",
-      "un objet représentant une région rectangulaire, définie par son point supérieur gauche avec `x` et `y`, et sa largeur et hauteur avec `width` et `height'"
-    )
+      "un objet représentant une région rectangulaire, définie par son point supérieur gauche avec `x` et `y`, et sa largeur et hauteur avec `width` et `height'",
+    ),
   )
 
 /**
@@ -106,14 +106,14 @@ export const METADATA_TYPES = {
 const MetadataMergeMethod = type(
   '"min"',
   "@",
-  "Choisir la valeur avec la meilleure confiance, et prendre la plus petite valeur en cas d'ambuiguité"
+  "Choisir la valeur avec la meilleure confiance, et prendre la plus petite valeur en cas d'ambuiguité",
 )
   .or(
     type(
       '"max"',
       "@",
-      "Choisir la valeur avec la meilleure confiance, et prendre la plus grande valeur en cas d'ambuiguité"
-    )
+      "Choisir la valeur avec la meilleure confiance, et prendre la plus grande valeur en cas d'ambuiguité",
+    ),
   )
   .or(type('"average"', "@", "Prendre la moyenne des valeurs"))
   .or(type('"median"', "@", "Prendre la médiane des valeurs"))
@@ -154,7 +154,7 @@ const MetadataEnumVariant = type({
   ],
   description: ["string", "@", "Description (optionnelle) de cette option"],
   learnMore: URLString.describe(
-    "Lien pour en savoir plus sur cette option de l'énumération en particulier"
+    "Lien pour en savoir plus sur cette option de l'énumération en particulier",
   ).optional(),
 })
 
@@ -169,7 +169,7 @@ const MetadataWithoutID = type({
   options: MetadataEnumVariant.array()
     .atLeastLength(1)
     .describe(
-      'Les options valides. Uniquement utile pour une métadonnée de type "enum"'
+      'Les options valides. Uniquement utile pour une métadonnée de type "enum"',
     )
     .optional(),
   required: ["boolean", "@", "Si la métadonnée est obligatoire"],
@@ -179,19 +179,22 @@ const MetadataWithoutID = type({
     "Description, pour aider à comprendre la métadonnée",
   ],
   learnMore: URLString.describe(
-    "Un lien pour en apprendre plus sur ce que cette métadonnée décrit"
+    "Un lien pour en apprendre plus sur ce que cette métadonnée décrit",
   ).optional(),
 })
 
-const Metadata = table("id", MetadataWithoutID.and({ id: ID }))
+const Metadata = table({
+  indexes: ["id"],
+  documents: MetadataWithoutID.and({ id: ID }),
+})
 
 const ProtocolWithoutMetadata = type({
   id: ID.describe(
-    "Identifiant unique pour le protocole. On conseille de mettre une partie qui vous identifie dans cet identifiant, car il doit être globalement unique. Par exemple, mon-organisation.mon-protocole"
+    "Identifiant unique pour le protocole. On conseille de mettre une partie qui vous identifie dans cet identifiant, car il doit être globalement unique. Par exemple, mon-organisation.mon-protocole",
   ),
   name: ["string", "@", "Nom du protocole"],
   source: URLString.describe(
-    "Lien vers un site où l'on peut se renseigner sur ce protocole. Cela peut aussi être simplement un lien de téléchargement direct de ce fichier"
+    "Lien vers un site où l'on peut se renseigner sur ce protocole. Cela peut aussi être simplement un lien de téléchargement direct de ce fichier",
   ),
   authors: type({
     email: ["string.email", "@", "Adresse email"],
@@ -201,16 +204,16 @@ const ProtocolWithoutMetadata = type({
     .describe("Les auteurices ayant participé à l'élaboration du protocole"),
 })
 
-const Protocol = table(
-  "id",
-  ProtocolWithoutMetadata.and({
+const Protocol = table({
+  indexes: ["id"],
+  documents: ProtocolWithoutMetadata.and({
     metadata: ID.array(),
-  })
-)
+  }),
+})
 
-const Settings = table(
-  "id",
-  type({
+const Settings = table({
+  indexes: ["id"],
+  documents: type({
     id: '"defaults" | "user"',
     protocols: ID.array(),
     theme: type.enumerated("dark", "light", "auto"),
@@ -218,22 +221,13 @@ const Settings = table(
     language: type.enumerated("fr"),
     showInputHints: "boolean",
     showTechnicalMetadata: "boolean",
-  })
-)
+  }),
+})
 
 async function main() {
-  const littrow = await Littrow("cigale", {
-    Image,
-    ImageFile,
-    Observation,
-    Metadata,
-    Protocol,
-    Settings,
-  })
-
-  const img = await littrow.Image.get('1')
-  await littrow.transaction(["Image", "ImageFile"], {}, async ({ Image, ImageFile }) => {
-    const thing = await Image.get("1")
-  })
-
+  const db = await new Littrow({
+    schema: { ImageFile, Image, Observation, Settings, Protocol, Metadata },
+    version: 1,
+    migrations: [],
+  }).open()
 }

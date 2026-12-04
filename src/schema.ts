@@ -1,22 +1,24 @@
 import { StandardSchemaV1 } from "./standardschema"
-import { Table } from "./table"
+import { AnyTable, Table } from "./table"
 
-export type SchemaNames<Sch> = keyof Sch & string
+export type DatabaseSchema = Record<string, AnyTable>
 
-export type SchemaSchemas<Sch> = {
-  [K in keyof Sch]: Sch[K] extends Table<infer S, any, any> ? S : never
+export type TableNames<S extends DatabaseSchema> = keyof S & string
+
+export type SchemaSchemas<S extends DatabaseSchema> = {
+  [K in keyof S]: S[K] extends Table<infer O, any, any> ? O : never
 }
 
-export type SchemaIndexes<Sch> = {
-  [K in keyof Sch]: Sch[K] extends Table<any, any, infer I> ? I : never
+export type SchemaIndexes<S extends DatabaseSchema> = {
+  [K in keyof S]: S[K] extends Table<any, infer PK, infer FK> ? PK | FK : never
 }
 
-export type SchemaPrimaryKey<Sch> = {
-  [K in keyof Sch]: Sch[K] extends Table<any, infer I, any> ? I : never
+export type SchemaPrimaryKey<S extends DatabaseSchema> = {
+  [K in keyof S]: S[K] extends Table<any, infer PK, any> ? PK : never
 }
 
-export type Documents<Sch> = {
-  [K in keyof SchemaSchemas<Sch>]: StandardSchemaV1.InferInput<
-    SchemaSchemas<Sch>[K]
+export type Documents<S extends DatabaseSchema> = {
+  [K in keyof SchemaSchemas<S>]: StandardSchemaV1.InferInput<
+    SchemaSchemas<S>[K]
   >
 }

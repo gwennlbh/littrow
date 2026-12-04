@@ -1,5 +1,6 @@
 export {
   Table,
+  table,
   type AnyTable,
   type Indexable,
   type IndexExpression,
@@ -7,7 +8,7 @@ export {
   type TableIndex,
 } from "./table"
 export {
-  type SchemaNames,
+  type TableNames as SchemaNames,
   type SchemaSchemas,
   type SchemaIndexes,
   type SchemaPrimaryKey,
