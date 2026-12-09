@@ -14,7 +14,9 @@ const Probability = type("0 <= number <= 1")
 /**
  * Can't use string.url.parse because it prevents us from generating JSON schemas
  */
-const URLString = type(/https?:\/\/.+/)
+const URLString = type(
+  "/^https?:\\/\\/.+$/" as type.cast<`${"http" | "https"}://${string}`>,
+)
 
 const MetadataValue = type({
   value: type("string.json").pipe((jsonstring) => {
@@ -236,7 +238,11 @@ const schema = {
   Metadata,
   Numbered: table({
     indexes: ["id", "title"],
-    documents: type({ id: "number.integer > 0", title: "string" }),
+    documents: type({
+      id: "number.integer > 0",
+      title: "string",
+      extra: { fine: "string", meta: "Record<string, number>" },
+    }),
   }),
 }
 
@@ -258,5 +264,6 @@ async function main() {
   const p = await db.tables.Protocol.getOrThrow("grgr__fahahh")
   const defs = await db.tables.Metadata.getAllOrThrow(p.metadata)
 
-  for await (const result of db.tables.Observation.search(""))
+  for await (const result of db.tables.Observation.list()) {
+  }
 }

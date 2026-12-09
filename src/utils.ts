@@ -4,7 +4,9 @@ export function entries<T extends Record<string, any>>(
   return Object.entries(obj)
 }
 
-export function keys<T extends Record<string, unknown>>(obj: T): (keyof T & string)[] {
+export function keys<T extends Record<string, unknown>>(
+  obj: T,
+): (keyof T & string)[] {
   return Object.keys(obj)
 }
 
@@ -34,11 +36,14 @@ type _keypaths<T> = T extends never
   ? never
   : T extends Record<string | number, unknown>
     ? {
-        [K in (string | number) & keyof T]: `${
-          | `.${K}`
-          | (`${K}` extends `${number}`
-              ? `[${K}]`
-              : never)}${"" | _keypaths<T[K]>}`
+        // [K in (string | number) & keyof T]: `${
+        //   | `.${K}`
+        //   | (`${K}` extends `${number}`
+        //       ? `[${K}]`
+        //       : never)}${"" | _keypaths<T[K]>}`
+        [K in (string | number) & keyof T]: T[K] extends unknown[]
+          ? never
+          : `.${K}${"" | _keypaths<T[K]>}`
       }[(string | number) & keyof T]
     : never
 
@@ -63,3 +68,34 @@ export type accessAtKeypath<obj, path extends string> = path extends ""
         ? accessAtKeypath<obj[current], rest>
         : never
       : never
+
+export function accessProperty<O, P extends keypaths<O, any>>(
+  object: O,
+  keypath: P,
+): accessAtKeypath<O, P> {
+  // @ts-expect-error
+  if (!keypath.includes(".")) return object[keypath]
+
+  const [root, ...rest] = keypath.split(".")
+
+  // @ts-expect-error
+  return accessProperty(object[root], rest.join("."))
+}
+
+export function changeProperty<O, P extends keypaths<O, any>, V>(
+  object: O,
+  keypath: P,
+  newValue: V,
+) {
+  if (!keypath.includes(".")) {
+    // @ts-expect-error
+    object[keypath] = newValue
+  }
+
+  const [root, ...rest] = keypath.split(".")
+
+  // @ts-expect-error
+  return changeProperty(object[root], rest.join("."), newValue)
+}
+
+export type MaybePromise<T> = T | Promise<T>

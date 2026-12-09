@@ -1,7 +1,14 @@
 import { IDBPDatabase, IDBPTransaction } from "idb"
 import { Indexable, IndexExpression, IndexValue } from "./indexes"
 import { StandardSchemaV1 } from "./standardschema"
-import { keypaths } from "./utils"
+import {
+  accessAtKeypath,
+  changeProperty,
+  keypaths,
+  MaybePromise,
+} from "./utils"
+import { ReactivityConfig } from "./reactivity"
+import { SearchConfig } from "./searching"
 
 export function table<
   O extends StandardSchemaV1,
@@ -22,10 +29,7 @@ export class Table<
 
   #setup: TableSetup | undefined
 
-  constructor(
-    // public name: Name,
-    public config: TableConfig<Sch, PrimaryIndex, Index>,
-  ) {}
+  constructor(public config: TableConfig<Sch, PrimaryIndex, Index>) {}
 
   setup(setup: TableSetup) {
     const instance = new Table(this.config)
@@ -77,33 +81,81 @@ export class Table<
     }
   }
 
+  async update<F extends keypaths<StandardSchemaV1.InferInput<Sch>, any>>(
+    key: IndexValue<Sch, PrimaryIndex>,
+    field: F,
+    value: accessAtKeypath<StandardSchemaV1.InferInput<Sch>, F>,
+  ) {
+    await this.modify(key, (obj) => {
+      changeProperty(obj, field, value)
+    })
+  }
+
+  /**
+   * Modify an existing object by its primary key
+   * the given tweaks function receives two arguments:
+   * - the object, as stored in the database
+   * - the object, with schema transforms applied
+   *
+   * to modify the object, you have to mutate in-place the FIRST argument
+   *
+   * @example
+   * ```ts
+   * // In this example, the schema for Observation has
+   * // an OPTIONAL `clearable` field that defaults to true.
+   * // Since the object is stored without transforms,
+   * // its in-database version has clearable: undefined.
+   * await db.tables.Observation.modify(id, (obs, { clearable }) => {
+   *    if (clearable) obs.images = []
+   * })
+   * ```
+   */
+  async modify(
+    key: IndexValue<Sch, PrimaryIndex>,
+    tweaks: (
+      stored: StandardSchemaV1.InferInput<Sch>,
+      output: StandardSchemaV1.InferOutput<Sch>,
+    ) => MaybePromise<StandardSchemaV1.InferInput<Sch>>,
+  ) {
+    const object = await this.getRaw(key)
+    if (!object) throw new Error("not found")
+    await tweaks(object, this.validateOrThrow(object))
+    await this.put(object)
+  }
+
   async get<i extends Index | PrimaryIndex>(
     ...query: i extends PrimaryIndex
       ? [IndexValue<Sch, i> | IDBKeyRange]
       : [i, IndexValue<Sch, i> | IDBKeyRange]
   ): Promise<undefined | StandardSchemaV1.InferOutput<Sch>> {
+    return this.validateOrThrowMaybe(await this.getRaw(...query))
+  }
+
+  async getRaw<i extends Index | PrimaryIndex>(
+    ...query: i extends PrimaryIndex
+      ? [IndexValue<Sch, i> | IDBKeyRange]
+      : [i, IndexValue<Sch, i> | IDBKeyRange]
+  ): Promise<undefined | StandardSchemaV1.InferInput<Sch>> {
     const [indexOrKey, keyForIndex] = query
 
     if (keyForIndex && this.#txn) {
       const idx = this.#txn.store.index(indexOrKey as string)
-      return this.validateOrThrowMaybe(await idx.get(keyForIndex))
+      return await idx.get(keyForIndex)
     }
 
     if (keyForIndex) {
-      return this.validateOrThrowMaybe(
-        this.#idb.getFromIndex(
-          this.#storeName,
-          indexOrKey as string,
-          keyForIndex,
-        ),
+      return this.#idb.getFromIndex(
+        this.#storeName,
+        indexOrKey as string,
+        keyForIndex,
       )
     }
 
     if (this.#txn) {
-      return this.validateOrThrowMaybe(this.#txn.store.get(indexOrKey))
+      return this.#txn.store.get(indexOrKey)
     }
 
-    return this.validateOrThrowMaybe(this.#idb.get(this.#storeName, indexOrKey))
+    return this.#idb.get(this.#storeName, indexOrKey)
   }
 
   async getOrThrow<i extends Index | PrimaryIndex>(
@@ -294,11 +346,12 @@ export type TableConfig<
   index extends string,
 > = {
   documents: O
-  reactivity?: "none" | "svelte"
+  reactivity?: ReactivityConfig<O, primaryKey, index>
   indexes: [
     primaryKey & keypaths<StandardSchemaV1.InferInput<O>, Indexable>,
     ...(index[] & IndexExpression<StandardSchemaV1.InferInput<O>>[]),
   ]
+  search?: SearchConfig<O>
 }
 
 export type TableSetup<
