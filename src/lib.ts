@@ -1,12 +1,10 @@
-export {
-  Table,
-  table,
-  type AnyTable,
-  type Indexable,
-  type IndexExpression,
-  type IndexExpressionToKeypath,
-  type TableIndex,
-} from "./table"
+export { Table, table, type AnyTable } from "./table"
+export type {
+  Indexable,
+  IndexExpression,
+  IndexExpressionToKeypath,
+  TableIndex,
+} from "./indexes"
 export {
   type TableNames as SchemaNames,
   type SchemaSchemas,

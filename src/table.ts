@@ -10,13 +10,28 @@ import {
 import { ReactivityConfig } from "./reactivity"
 import { SearchConfig } from "./searching"
 
+/**
+ * Overload for literal index tuples: infers each index as a literal string
+ * and validates them against the document schema.
+ */
 export function table<
   O extends StandardSchemaV1,
-  const primaryKey extends string,
-  const index extends string,
->(config: TableConfig<O, primaryKey, index>) {
-  return new Table(config)
+  const primaryKey extends keypaths<Stored<O>, Indexable>,
+  const indexes extends readonly IndexExpression<Stored<O>>[],
+>(
+  config: {
+    documents: O
+    indexes: [primaryKey, ...indexes]
+    reactivity?: ReactivityConfig<O, primaryKey, indexes[number]>
+    search?: SearchConfig<O>
+  },
+): Table<O, primaryKey, indexes[number]>
+export function table(
+  config: any,
+): any {
+  return new Table<any, any, any>(config)
 }
+
 
 export class Table<
   Sch extends StandardSchemaV1,
@@ -31,8 +46,8 @@ export class Table<
 
   constructor(public config: TableConfig<Sch, PrimaryIndex, Index>) {}
 
-  setup(setup: TableSetup) {
-    const instance = new Table(this.config)
+  setup(setup: TableSetup): Table<Sch, PrimaryIndex, Index> {
+    const instance = new Table<Sch, PrimaryIndex, Index>(this.config)
     instance.#setup = setup
     return instance
   }
@@ -40,7 +55,7 @@ export class Table<
   // Does a key range search over the index
   // with a open-bounds search
   // bounds are prefix & prefix+\uFFFF
-  async *search(prefix: string & IndexValue<Sch, PrimaryIndex>) {}
+  async *search(prefix: string & PrimaryKeyValue<Sch, PrimaryIndex>) {}
 
   async *list(...query: [] | [IDBKeyRange] | [Index, IDBKeyRange]) {
     const tx = await this.transaction("readonly")
@@ -69,7 +84,7 @@ export class Table<
 
   async *listKeys<i extends Index>(
     index: i,
-    query?: IDBKeyRange | IndexValue<Sch, i>,
+    query?: IDBKeyRange | IndexKeyValue<Sch, i>,
   ) {
     const tx = await this.transaction("readonly")
     const idx = tx.store.index(index)
@@ -81,10 +96,10 @@ export class Table<
     }
   }
 
-  async update<F extends keypaths<StandardSchemaV1.InferInput<Sch>, any>>(
-    key: IndexValue<Sch, PrimaryIndex>,
+  async update<F extends keypaths<Stored<Sch>, any>>(
+    key: PrimaryKeyValue<Sch, PrimaryIndex>,
     field: F,
-    value: accessAtKeypath<StandardSchemaV1.InferInput<Sch>, F>,
+    value: accessAtKeypath<Stored<Sch>, F>,
   ) {
     await this.modify(key, (obj) => {
       changeProperty(obj, field, value)
@@ -105,17 +120,18 @@ export class Table<
    * // an OPTIONAL `clearable` field that defaults to true.
    * // Since the object is stored without transforms,
    * // its in-database version has clearable: undefined.
+   * // therefore using `obs.clearable` would not work
    * await db.tables.Observation.modify(id, (obs, { clearable }) => {
    *    if (clearable) obs.images = []
    * })
    * ```
    */
   async modify(
-    key: IndexValue<Sch, PrimaryIndex>,
+    key: PrimaryKeyValue<Sch, PrimaryIndex>,
     tweaks: (
-      stored: StandardSchemaV1.InferInput<Sch>,
-      output: StandardSchemaV1.InferOutput<Sch>,
-    ) => MaybePromise<StandardSchemaV1.InferInput<Sch>>,
+      stored: Stored<Sch>,
+      output: Output<Sch>,
+    ) => MaybePromise<Stored<Sch>>,
   ) {
     const object = await this.getRaw(key)
     if (!object) throw new Error("not found")
@@ -123,19 +139,16 @@ export class Table<
     await this.put(object)
   }
 
-  async get<i extends Index | PrimaryIndex>(
-    ...query: i extends PrimaryIndex
-      ? [IndexValue<Sch, i> | IDBKeyRange]
-      : [i, IndexValue<Sch, i> | IDBKeyRange]
-  ): Promise<undefined | StandardSchemaV1.InferOutput<Sch>> {
+  async get(key: KeyOrRange<Sch, PrimaryIndex>): Promise<undefined | Output<Sch>>;
+  async get<i extends Index>(index: i, key: IDBKeyRange | IndexKeyValue<Sch, i>): Promise<undefined | Output<Sch>>;
+  async get(...query: any[]): Promise<undefined | Output<Sch>> {
+    // @ts-expect-error - spread of any[] into overloaded function
     return this.validateOrThrowMaybe(await this.getRaw(...query))
   }
 
-  async getRaw<i extends Index | PrimaryIndex>(
-    ...query: i extends PrimaryIndex
-      ? [IndexValue<Sch, i> | IDBKeyRange]
-      : [i, IndexValue<Sch, i> | IDBKeyRange]
-  ): Promise<undefined | StandardSchemaV1.InferInput<Sch>> {
+  async getRaw(key: KeyOrRange<Sch, PrimaryIndex>): Promise<undefined | Stored<Sch>>;
+  async getRaw<i extends Index>(index: i, key: IDBKeyRange | IndexKeyValue<Sch, i>): Promise<undefined | Stored<Sch>>;
+  async getRaw(...query: any[]): Promise<undefined | Stored<Sch>> {
     const [indexOrKey, keyForIndex] = query
 
     if (keyForIndex && this.#txn) {
@@ -158,11 +171,10 @@ export class Table<
     return this.#idb.get(this.#storeName, indexOrKey)
   }
 
-  async getOrThrow<i extends Index | PrimaryIndex>(
-    ...query: i extends PrimaryIndex
-      ? [IndexValue<Sch, i> | IDBKeyRange]
-      : [i, IndexValue<Sch, i> | IDBKeyRange]
-  ): Promise<StandardSchemaV1.InferOutput<Sch>> {
+  async getOrThrow(key: KeyOrRange<Sch, PrimaryIndex>): Promise<Output<Sch>>;
+  async getOrThrow<i extends Index>(index: i, key: IDBKeyRange | IndexKeyValue<Sch, i>): Promise<Output<Sch>>;
+  async getOrThrow(...query: any[]): Promise<Output<Sch>> {
+    // @ts-expect-error - spread of any[] into overloaded function
     const found = await this.get(...query)
     if (!found) throw new Error("not found")
 
@@ -170,8 +182,8 @@ export class Table<
   }
 
   async put(
-    data: StandardSchemaV1.InferInput<Sch>,
-  ): Promise<IndexValue<Sch, PrimaryIndex>> {
+    data: Stored<Sch>,
+  ): Promise<PrimaryKeyValue<Sch, PrimaryIndex>> {
     // Validate input data without transforming it
     // would require having access to eg arktype's .in
     // but it's not standard.
@@ -187,10 +199,10 @@ export class Table<
       key = await this.#idb.put(this.#storeName, data)
     }
 
-    return key as IndexValue<Sch, PrimaryIndex>
+    return key as PrimaryKeyValue<Sch, PrimaryIndex>
   }
 
-  async delete(key: IndexValue<Sch, PrimaryIndex> | IDBKeyRange) {
+  async delete(key: KeyOrRange<Sch, PrimaryIndex>) {
     if (this.#txn && this.#txn.store.delete) {
       await this.#txn.store.delete(key)
     } else {
@@ -200,7 +212,7 @@ export class Table<
 
   async deleteByIndex<i extends Index>(
     index: i,
-    key?: undefined | IndexValue<Sch, i> | IDBKeyRange,
+    key?: undefined | IndexKeyValue<Sch, i> | IDBKeyRange,
   ) {
     const tx = await this.transaction("readwrite")
 
@@ -209,9 +221,9 @@ export class Table<
     }
   }
 
-  async getAll(keys: IndexValue<Sch, PrimaryIndex>[]) {
+  async getAll(keys: PrimaryKeyValue<Sch, PrimaryIndex>[]) {
     const tx = this.#txn ?? this.#idb.transaction(this.#storeName, "readonly")
-    const results: Array<undefined | StandardSchemaV1.InferInput<Sch>> = []
+    const results: Array<undefined | Stored<Sch>> = []
 
     for (const key of keys) {
       results.push(await tx.store.get(key))
@@ -227,20 +239,20 @@ export class Table<
   /**
    * Throws if some keys are not found
    */
-  async getAllOrThrow(keys: IndexValue<Sch, PrimaryIndex>[]) {
+  async getAllOrThrow(keys: PrimaryKeyValue<Sch, PrimaryIndex>[]) {
     const results = await this.getAll(keys)
 
     if (results.some((result) => result === undefined)) {
       throw new Error("not found")
     }
 
-    return results as StandardSchemaV1.InferOutput<Sch>[]
+    return results as Output<Sch>[]
   }
 
   /**
    * Ignores keys that are not found
    */
-  async getMany(keys: IndexValue<Sch, PrimaryIndex>[]) {
+  async getMany(keys: PrimaryKeyValue<Sch, PrimaryIndex>[]) {
     const results = await this.getAll(keys)
     return results.filter((r) => r !== undefined)
   }
@@ -313,7 +325,7 @@ export class Table<
 
   async validateOrThrow(
     object: unknown,
-  ): Promise<StandardSchemaV1.InferOutput<Sch>> {
+  ): Promise<Output<Sch>> {
     const validate = await this.config.documents["~standard"].validate(object)
 
     if (validate.issues) {
@@ -332,7 +344,7 @@ export class Table<
 
   async validateOrThrowMaybe(
     object: unknown,
-  ): Promise<undefined | StandardSchemaV1.InferOutput<Sch>> {
+  ): Promise<undefined | Output<Sch>> {
     if (object === undefined) return undefined
     return this.validateOrThrow(object)
   }
@@ -348,8 +360,8 @@ export type TableConfig<
   documents: O
   reactivity?: ReactivityConfig<O, primaryKey, index>
   indexes: [
-    primaryKey & keypaths<StandardSchemaV1.InferInput<O>, Indexable>,
-    ...(index[] & IndexExpression<StandardSchemaV1.InferInput<O>>[]),
+    primaryKey & keypaths<Stored<O>, Indexable>,
+    ...(index & IndexExpression<Stored<O>>)[],
   ]
   search?: SearchConfig<O>
 }
@@ -366,3 +378,14 @@ export type TableSetup<
     | undefined
     | IDBPTransaction<unknown, [StoreName], TransactionMode>
 }
+
+/** A document as stored in the database (no schema transforms applied) */
+export type Stored<Sch extends StandardSchemaV1> = StandardSchemaV1.InferInput<Sch>
+/** A document with schema transforms applied */
+export type Output<Sch extends StandardSchemaV1> = StandardSchemaV1.InferOutput<Sch>
+/** The value of the primary key */
+export type PrimaryKeyValue<Sch extends StandardSchemaV1, P extends string> = IndexValue<Sch, P>
+/** The value of a secondary index key */
+export type IndexKeyValue<Sch extends StandardSchemaV1, i extends string> = IndexValue<Sch, i>
+/** A primary key or a key range */
+export type KeyOrRange<Sch extends StandardSchemaV1, P extends string> = PrimaryKeyValue<Sch, P> | IDBKeyRange

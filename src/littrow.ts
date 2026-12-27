@@ -1,4 +1,4 @@
-import { openDB, type IDBPDatabase } from "idb"
+import { openDB, type IDBPDatabase, type IDBPTransaction } from "idb"
 import { Migration } from "./migrations"
 import {
   DatabaseSchema,
@@ -18,7 +18,14 @@ export class Littrow<S extends DatabaseSchema> {
       schema: S
       version: number
       databaseName?: string
-      migrations: Migration<S>[]
+      // Loose migration type: the precise Migration<S> type is only needed
+      // when running migrations, not when constructing the database.
+      // Using a structural type here avoids forcing SchemaToIDB<S>
+      // instantiation during contextual typing (TS2589 on large schemas).
+      migrations: Array<{
+        oldVersion: number
+        do(tx: any): Promise<void>
+      }>
     },
   ) {}
 
@@ -26,41 +33,63 @@ export class Littrow<S extends DatabaseSchema> {
 
   async open() {
     if (this.#handle) return this
-    this.#handle = await openDB(this.config.databaseName ?? "database", 1, {
+    const dbAny = openDB as unknown as (
+      name: string,
+      version: number,
+      options: {
+        upgrade: (
+          db: IDBPDatabase<unknown>,
+          oldVersion: number,
+          newVersion: number | null,
+          tx: IDBPTransaction<unknown, string[], "versionchange">,
+        ) => void | Promise<void>
+      },
+    ) => Promise<SchemaToIDB<S>>
+    this.#handle = await dbAny(this.config.databaseName ?? "database", 1, {
       upgrade: async (db, oldVersion, newVersion, tx) => {
         if (!newVersion) return
 
         const existingStores = [...db.objectStoreNames] as string[]
+        const upgradeTx = tx as IDBPTransaction<
+          unknown,
+          string[],
+          "versionchange"
+        >
 
         // Create missing object stores
         for (const entry of entries(this.config.schema)) {
-          const [name, { config }] = entry as [string, S[keyof S]]
+          const [name, { config }] = entry as unknown as [
+            string,
+            Table<any, any, any>,
+          ]
           const [primary, ...other] = config.indexes as string[]
 
           if (!existingStores.includes(name)) {
-            db.createObjectStore(name, {
+            db.createObjectStore(name as string, {
               keyPath: primary,
             })
           }
 
           // Create missing indexes
-          const existing = [...tx.objectStore(name).indexNames]
+          const existing = [...upgradeTx.objectStore(name as string).indexNames]
 
           for (const index of other) {
             if (existing.includes(index)) continue
 
-            tx.objectStore(name).createIndex(index, index.replace("[]", ""), {
+            upgradeTx.objectStore(name as string).createIndex(index, index.replace("[]", ""), {
               multiEntry: index.includes("[]"),
             })
           }
         }
 
-        const migrations = this.config.migrations
-          .filter((migration) => migration.oldVersion <= oldVersion)
-          .toSorted((m1, m2) => m2.oldVersion - m1.oldVersion)
+        const upgradeTxAny = upgradeTx as any
+
+        const migrations = (this.config.migrations as any[])
+          .filter((migration: any) => migration.oldVersion <= oldVersion)
+          .toSorted((m1: any, m2: any) => m2.oldVersion - m1.oldVersion)
 
         for (const migration of migrations) {
-          await migration.do(tx)
+          await migration.do(upgradeTxAny)
         }
       },
     })
@@ -76,28 +105,21 @@ export class Littrow<S extends DatabaseSchema> {
   get handle() {
     if (!this.#handle)
       throw new Error("database not initialized. call await .open() first")
-    return this.#handle
+    return this.#handle as unknown as IDBPDatabase
   }
 
-  get tables(): {
-    [Name in TableNames<S>]: Table<
-      SchemaSchemas<S>[Name],
-      SchemaPrimaryKey<S>[Name],
-      SchemaExtraIndexes<S>[Name]
-    >
-  } {
-    return fromEntries(
-      entries(this.config.schema).map(
-        ([name, table]) =>
-          [
-            name,
-            table.setup({
-              handle: this.handle,
-              objectStoreName: name,
-            }),
-          ] as const,
-      ),
-    )
+  get tables(): S {
+    // The schema values are already Table instances; we just need to attach
+    // the database handle. Return them directly rather than reconstructing
+    // via conditional type inference (which can hit TS2589 on large schemas).
+    const result: Record<string, unknown> = {}
+    for (const [name, table] of entries(this.config.schema)) {
+      result[name as string] = (table as unknown as Table<any, any, any>).setup({
+        handle: this.handle,
+        objectStoreName: name as string,
+      })
+    }
+    return result as S
   }
 }
 
@@ -106,7 +128,7 @@ export type SchemaToIDB<S extends DatabaseSchema> = IDBPDatabase<{
     key: accessAtKeypath<Documents<S>[name], SchemaPrimaryKey<S>[name]>
     value: Documents<S>[name]
     indexes: {
-      [Index in SchemaIndexes<S>[name]]: Index extends `${infer inner}[]`
+      [Index in SchemaIndexes<S>[name] & string]: Index extends `${infer inner}[]`
         ? accessAtKeypath<Documents<S>[name], inner> extends unknown[]
           ? accessAtKeypath<Documents<S>[name], inner>[number]
           : never

@@ -1,15 +1,23 @@
-import { IDBPTransaction } from "idb"
 import * as idb from "idb"
-import { DatabaseSchema, TableNames } from "./schema"
+import { IDBPTransaction } from "idb"
 import { SchemaToIDB } from "./littrow"
+import { DatabaseSchema } from "./schema"
 
-export type Migration<S extends DatabaseSchema> = {
+/**
+ * A database migration.
+ *
+ * `do` is declared as a method (not a function property) so that TypeScript
+ * uses bivariant parameter checking. This defers instantiation of
+ * `SchemaToIDB<S>` during assignability checks, avoiding TS2589 when
+ * annotating `Migration<Schema>[]` for large schemas.
+ */
+export interface Migration<S extends DatabaseSchema> {
   oldVersion: number
-  do: (
+  do(
     tx: IDBPTransaction<
       SchemaToIDB<S>,
       idb.StoreNames<SchemaToIDB<S>>[],
       "versionchange"
     >,
-  ) => Promise<void>
+  ): Promise<void>
 }

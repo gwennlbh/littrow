@@ -42,7 +42,7 @@ type _keypaths<T> = T extends never
         //       ? `[${K}]`
         //       : never)}${"" | _keypaths<T[K]>}`
         [K in (string | number) & keyof T]: T[K] extends unknown[]
-          ? never
+          ? `.${K}`
           : `.${K}${"" | _keypaths<T[K]>}`
       }[(string | number) & keyof T]
     : never
@@ -59,14 +59,13 @@ export type filterObject<T, F> = T extends F
         }
     : never
 
-export type accessAtKeypath<obj, path extends string> = path extends ""
-  ? obj
-  : obj extends Record<path, unknown>
-    ? obj[path]
-    : path extends `${infer current}.${infer rest}`
-      ? obj extends Record<current, unknown>
-        ? accessAtKeypath<obj[current], rest>
-        : never
+export type accessAtKeypath<obj, path extends string> =
+  path extends `${infer head}.${infer rest}`
+    ? head extends keyof obj
+      ? accessAtKeypath<obj[head], rest>
+      : never
+    : path extends keyof obj
+      ? obj[path]
       : never
 
 export function accessProperty<O, P extends keypaths<O, any>>(
@@ -82,14 +81,15 @@ export function accessProperty<O, P extends keypaths<O, any>>(
   return accessProperty(object[root], rest.join("."))
 }
 
-export function changeProperty<O, P extends keypaths<O, any>, V>(
+export function changeProperty<O, P extends string>(
   object: O,
   keypath: P,
-  newValue: V,
-) {
+  newValue: unknown,
+): void {
   if (!keypath.includes(".")) {
     // @ts-expect-error
     object[keypath] = newValue
+    return
   }
 
   const [root, ...rest] = keypath.split(".")
