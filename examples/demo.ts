@@ -15,7 +15,7 @@ const db = new Littrow({
     }),
 
     Observation: table({
-      indexes: ['id', 'images[]'],
+      indexes: ["id", "images[]"],
       documents: type({ id: "string", images: "string[]" }),
     }),
   },

@@ -21,3 +21,13 @@ const User = table(
 
 const db = await new Littrow("mydatabase", { User }).open()
 ```
+
+## Svelte
+
+Svelte 5 adapters are exported from `littrow/svelte`. The package preserves `.svelte.ts` modules so SvelteKit can compile runes such as `$state`:
+
+```ts
+import { SvelteState } from "littrow/svelte"
+```
+
+Run `pnpm build` to generate the JavaScript and type declarations in `build`.

@@ -10,10 +10,29 @@
   "type": "module",
   "packageManager": "pnpm@8.6.7",
   "files": [
-    "src",
     "build"
   ],
+  "exports": {
+    ".": {
+      "types": "./build/lib.d.ts",
+      "default": "./build/lib.js"
+    },
+    "./svelte": {
+      "types": "./build/svelte/lib.d.ts",
+      "svelte": "./build/svelte/lib.js",
+      "default": "./build/svelte/lib.js"
+    }
+  },
+  "scripts": {
+    "build": "svelte-package --input src --output build",
+    "prepack": "pnpm build"
+  },
+  "peerDependencies": {
+    "svelte": "^5.0.0"
+  },
   "devDependencies": {
+    "@sveltejs/package": "^2.5.8",
+    "svelte": "^5.0.0",
     "typescript": "^5.8.2"
   },
   "dependencies": {

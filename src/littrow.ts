@@ -105,7 +105,7 @@ export class Littrow<S extends DatabaseSchema> {
   get handle() {
     if (!this.#handle)
       throw new Error("database not initialized. call await .open() first")
-    return this.#handle as unknown as IDBPDatabase
+    return this.#handle
   }
 
   get tables(): S {
@@ -115,7 +115,7 @@ export class Littrow<S extends DatabaseSchema> {
     const result: Record<string, unknown> = {}
     for (const [name, table] of entries(this.config.schema)) {
       result[name as string] = (table as unknown as Table<any, any, any>).setup({
-        handle: this.handle,
+        handle: this.handle as unknown as IDBPDatabase,
         objectStoreName: name as string,
       })
     }

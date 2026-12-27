@@ -7,7 +7,7 @@ import {
   keypaths,
   MaybePromise,
 } from "./utils"
-import { ReactivityConfig } from "./reactivity"
+import { ReactivityAdapter } from "./reactivity"
 import { SearchConfig } from "./searching"
 
 /**
@@ -18,20 +18,15 @@ export function table<
   O extends StandardSchemaV1,
   const primaryKey extends keypaths<Stored<O>, Indexable>,
   const indexes extends readonly IndexExpression<Stored<O>>[],
->(
-  config: {
-    documents: O
-    indexes: [primaryKey, ...indexes]
-    reactivity?: ReactivityConfig<O, primaryKey, indexes[number]>
-    search?: SearchConfig<O>
-  },
-): Table<O, primaryKey, indexes[number]>
-export function table(
-  config: any,
-): any {
+>(config: {
+  documents: O
+  indexes: [primaryKey, ...indexes]
+  reactivity?: ReactivityAdapter<O, primaryKey, indexes[number]>
+  search?: SearchConfig<O>
+}): Table<O, primaryKey, indexes[number]>
+export function table(config: any): any {
   return new Table<any, any, any>(config)
 }
-
 
 export class Table<
   Sch extends StandardSchemaV1,
@@ -83,12 +78,19 @@ export class Table<
   }
 
   async *listKeys<i extends Index>(
-    index: i,
-    query?: IDBKeyRange | IndexKeyValue<Sch, i>,
+    ...query:
+      | []
+      | [IDBKeyRange]
+      | [i]
+      | [i, IDBKeyRange | IndexKeyValue<Sch, i> | undefined]
   ) {
     const tx = await this.transaction("readonly")
-    const idx = tx.store.index(index)
-    const cursor = await idx.openKeyCursor(query)
+    const [indexOrRange, indexRange] = query
+
+    const cursor =
+      typeof indexOrRange === "string"
+        ? await tx.store.index(indexOrRange).openKeyCursor(indexRange)
+        : await tx.store.openKeyCursor(indexOrRange)
     if (!cursor) return
 
     for await (const keys of cursor) {
@@ -128,10 +130,7 @@ export class Table<
    */
   async modify(
     key: PrimaryKeyValue<Sch, PrimaryIndex>,
-    tweaks: (
-      stored: Stored<Sch>,
-      output: Output<Sch>,
-    ) => MaybePromise<Stored<Sch>>,
+    tweaks: (stored: Stored<Sch>, output: Output<Sch>) => MaybePromise<void>,
   ) {
     const object = await this.getRaw(key)
     if (!object) throw new Error("not found")
@@ -139,15 +138,25 @@ export class Table<
     await this.put(object)
   }
 
-  async get(key: KeyOrRange<Sch, PrimaryIndex>): Promise<undefined | Output<Sch>>;
-  async get<i extends Index>(index: i, key: IDBKeyRange | IndexKeyValue<Sch, i>): Promise<undefined | Output<Sch>>;
+  async get(
+    key: KeyOrRange<Sch, PrimaryIndex>,
+  ): Promise<undefined | Output<Sch>>
+  async get<i extends Index>(
+    index: i,
+    key: IDBKeyRange | IndexKeyValue<Sch, i>,
+  ): Promise<undefined | Output<Sch>>
   async get(...query: any[]): Promise<undefined | Output<Sch>> {
     // @ts-expect-error - spread of any[] into overloaded function
     return this.validateOrThrowMaybe(await this.getRaw(...query))
   }
 
-  async getRaw(key: KeyOrRange<Sch, PrimaryIndex>): Promise<undefined | Stored<Sch>>;
-  async getRaw<i extends Index>(index: i, key: IDBKeyRange | IndexKeyValue<Sch, i>): Promise<undefined | Stored<Sch>>;
+  async getRaw(
+    key: KeyOrRange<Sch, PrimaryIndex>,
+  ): Promise<undefined | Stored<Sch>>
+  async getRaw<i extends Index>(
+    index: i,
+    key: IDBKeyRange | IndexKeyValue<Sch, i>,
+  ): Promise<undefined | Stored<Sch>>
   async getRaw(...query: any[]): Promise<undefined | Stored<Sch>> {
     const [indexOrKey, keyForIndex] = query
 
@@ -171,8 +180,11 @@ export class Table<
     return this.#idb.get(this.#storeName, indexOrKey)
   }
 
-  async getOrThrow(key: KeyOrRange<Sch, PrimaryIndex>): Promise<Output<Sch>>;
-  async getOrThrow<i extends Index>(index: i, key: IDBKeyRange | IndexKeyValue<Sch, i>): Promise<Output<Sch>>;
+  async getOrThrow(key: KeyOrRange<Sch, PrimaryIndex>): Promise<Output<Sch>>
+  async getOrThrow<i extends Index>(
+    index: i,
+    key: IDBKeyRange | IndexKeyValue<Sch, i>,
+  ): Promise<Output<Sch>>
   async getOrThrow(...query: any[]): Promise<Output<Sch>> {
     // @ts-expect-error - spread of any[] into overloaded function
     const found = await this.get(...query)
@@ -181,9 +193,7 @@ export class Table<
     return found
   }
 
-  async put(
-    data: Stored<Sch>,
-  ): Promise<PrimaryKeyValue<Sch, PrimaryIndex>> {
+  async put(data: Stored<Sch>): Promise<PrimaryKeyValue<Sch, PrimaryIndex>> {
     // Validate input data without transforming it
     // would require having access to eg arktype's .in
     // but it's not standard.
@@ -323,9 +333,7 @@ export class Table<
     return this.#setup.objectStoreName
   }
 
-  async validateOrThrow(
-    object: unknown,
-  ): Promise<Output<Sch>> {
+  async validateOrThrow(object: unknown): Promise<Output<Sch>> {
     const validate = await this.config.documents["~standard"].validate(object)
 
     if (validate.issues) {
@@ -358,7 +366,7 @@ export type TableConfig<
   index extends string,
 > = {
   documents: O
-  reactivity?: ReactivityConfig<O, primaryKey, index>
+  reactivity?: ReactivityAdapter<O, primaryKey, index>
   indexes: [
     primaryKey & keypaths<Stored<O>, Indexable>,
     ...(index & IndexExpression<Stored<O>>)[],
@@ -380,12 +388,22 @@ export type TableSetup<
 }
 
 /** A document as stored in the database (no schema transforms applied) */
-export type Stored<Sch extends StandardSchemaV1> = StandardSchemaV1.InferInput<Sch>
+export type Stored<Sch extends StandardSchemaV1> =
+  StandardSchemaV1.InferInput<Sch>
 /** A document with schema transforms applied */
-export type Output<Sch extends StandardSchemaV1> = StandardSchemaV1.InferOutput<Sch>
+export type Output<Sch extends StandardSchemaV1> =
+  StandardSchemaV1.InferOutput<Sch>
 /** The value of the primary key */
-export type PrimaryKeyValue<Sch extends StandardSchemaV1, P extends string> = IndexValue<Sch, P>
+export type PrimaryKeyValue<
+  Sch extends StandardSchemaV1,
+  P extends string,
+> = IndexValue<Sch, P>
 /** The value of a secondary index key */
-export type IndexKeyValue<Sch extends StandardSchemaV1, i extends string> = IndexValue<Sch, i>
+export type IndexKeyValue<
+  Sch extends StandardSchemaV1,
+  i extends string,
+> = IndexValue<Sch, i>
 /** A primary key or a key range */
-export type KeyOrRange<Sch extends StandardSchemaV1, P extends string> = PrimaryKeyValue<Sch, P> | IDBKeyRange
+export type KeyOrRange<Sch extends StandardSchemaV1, P extends string> =
+  | PrimaryKeyValue<Sch, P>
+  | IDBKeyRange
