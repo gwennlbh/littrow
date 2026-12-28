@@ -1,4 +1,6 @@
 export { Table, table, type AnyTable } from "./table"
+export type { ReactivityAdapter } from "./reactivity"
+export type { Migration } from "./migrations"
 export type {
   Indexable,
   IndexExpression,
@@ -10,6 +12,6 @@ export {
   type SchemaSchemas,
   type SchemaIndexes,
   type SchemaPrimaryKey,
-  type Documents,
+  type StoredDocuments as Documents,
 } from "./schema"
 export { Littrow } from "./littrow"

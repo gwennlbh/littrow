@@ -33,8 +33,14 @@ export type SchemaExtraIndexes<S extends DatabaseSchema> = {
   [K in keyof S]: S[K] extends Table<any, any, infer FK> ? FK : never
 }
 
-export type Documents<S extends DatabaseSchema> = {
+export type StoredDocuments<S extends DatabaseSchema> = {
   [K in keyof SchemaSchemas<S>]: StandardSchemaV1.InferInput<
+    SchemaSchemas<S>[K]
+  >
+}
+
+export type OutputDocuments<S extends DatabaseSchema> = {
+  [K in keyof SchemaSchemas<S>]: StandardSchemaV1.InferOutput<
     SchemaSchemas<S>[K]
   >
 }

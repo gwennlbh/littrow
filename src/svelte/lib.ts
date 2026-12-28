@@ -1,1 +1,1 @@
-export { SvelteState } from "./adapter.svelte"
+export { SvelteReactivity as SvelteState } from "./adapter.svelte"

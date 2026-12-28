@@ -1,16 +1,13 @@
 import { openDB, type IDBPDatabase, type IDBPTransaction } from "idb"
-import { Migration } from "./migrations"
 import {
   DatabaseSchema,
-  Documents,
-  SchemaExtraIndexes,
+  OutputDocuments,
   SchemaIndexes,
   SchemaPrimaryKey,
-  SchemaSchemas,
-  TableNames,
+  StoredDocuments,
 } from "./schema"
 import { Table } from "./table"
-import { accessAtKeypath, entries, fromEntries } from "./utils"
+import { accessAtKeypath, entries } from "./utils"
 
 export class Littrow<S extends DatabaseSchema> {
   constructor(
@@ -31,6 +28,16 @@ export class Littrow<S extends DatabaseSchema> {
 
   #handle: undefined | SchemaToIDB<S>
 
+  /** Type-only. */
+  get Stored(): { [T in keyof S]: StoredDocuments<S>[T] } {
+    throw new Error("Type-only property")
+  }
+
+  /** Type-only. */
+  get Docs(): { [T in keyof S]: OutputDocuments<S>[T] } {
+    throw new Error("Type-only property")
+  }
+
   async open() {
     if (this.#handle) return this
     const dbAny = openDB as unknown as (
@@ -45,54 +52,61 @@ export class Littrow<S extends DatabaseSchema> {
         ) => void | Promise<void>
       },
     ) => Promise<SchemaToIDB<S>>
-    this.#handle = await dbAny(this.config.databaseName ?? "database", 1, {
-      upgrade: async (db, oldVersion, newVersion, tx) => {
-        if (!newVersion) return
 
-        const existingStores = [...db.objectStoreNames] as string[]
-        const upgradeTx = tx as IDBPTransaction<
-          unknown,
-          string[],
-          "versionchange"
-        >
+    this.#handle = await dbAny(
+      this.config.databaseName ?? "database",
+      this.config.version,
+      {
+        upgrade: async (db, oldVersion, newVersion, tx) => {
+          if (!newVersion) return
 
-        // Create missing object stores
-        for (const entry of entries(this.config.schema)) {
-          const [name, { config }] = entry as unknown as [
-            string,
-            Table<any, any, any>,
-          ]
-          const [primary, ...other] = config.indexes as string[]
+          const upgradeTx = tx as IDBPTransaction<
+            unknown,
+            string[],
+            "versionchange"
+          >
 
-          if (!existingStores.includes(name)) {
-            db.createObjectStore(name as string, {
-              keyPath: primary,
-            })
+          if (oldVersion > 0) {
+            const migrations = this.config.migrations
+              .filter(
+                (migration) =>
+                  migration.oldVersion >= oldVersion &&
+                  migration.oldVersion < newVersion,
+              )
+              .toSorted((a, b) => a.oldVersion - b.oldVersion)
+
+            for (const migration of migrations) {
+              await migration.do(upgradeTx)
+            }
           }
 
-          // Create missing indexes
-          const existing = [...upgradeTx.objectStore(name as string).indexNames]
+          // Migrations can create or delete stores and indexes. Synchronize the
+          // final schema only after they have run.
+          for (const entry of entries(this.config.schema)) {
+            const [name, { config }] = entry as unknown as [
+              string,
+              Table<any, any, any>,
+            ]
+            const [primary, ...other] = config.indexes as string[]
 
-          for (const index of other) {
-            if (existing.includes(index)) continue
+            if (!db.objectStoreNames.contains(name)) {
+              db.createObjectStore(name, { keyPath: primary })
+            }
 
-            upgradeTx.objectStore(name as string).createIndex(index, index.replace("[]", ""), {
-              multiEntry: index.includes("[]"),
-            })
+            const store = upgradeTx.objectStore(name)
+            const existing = [...store.indexNames]
+
+            for (const index of other) {
+              const multiEntry = index.endsWith("[]")
+              const indexName = multiEntry ? index.slice(0, -2) : index
+              if (existing.includes(indexName)) continue
+
+              store.createIndex(indexName, indexName, { multiEntry })
+            }
           }
-        }
-
-        const upgradeTxAny = upgradeTx as any
-
-        const migrations = (this.config.migrations as any[])
-          .filter((migration: any) => migration.oldVersion <= oldVersion)
-          .toSorted((m1: any, m2: any) => m2.oldVersion - m1.oldVersion)
-
-        for (const migration of migrations) {
-          await migration.do(upgradeTxAny)
-        }
+        },
       },
-    })
+    )
 
     return this
   }
@@ -114,25 +128,25 @@ export class Littrow<S extends DatabaseSchema> {
     // via conditional type inference (which can hit TS2589 on large schemas).
     const result: Record<string, unknown> = {}
     for (const [name, table] of entries(this.config.schema)) {
-      result[name as string] = (table as unknown as Table<any, any, any>).setup({
-        handle: this.handle as unknown as IDBPDatabase,
-        objectStoreName: name as string,
-      })
+      result[name as string] = (table as unknown as Table<any, any, any>).setup(
+        {
+          handle: this.handle as unknown as IDBPDatabase,
+          objectStoreName: name as string,
+        },
+      )
     }
     return result as S
   }
 }
 
-export type SchemaToIDB<S extends DatabaseSchema> = IDBPDatabase<{
+export type SchemaToIDBType<S extends DatabaseSchema> = {
   [name in keyof S]: {
-    key: accessAtKeypath<Documents<S>[name], SchemaPrimaryKey<S>[name]>
-    value: Documents<S>[name]
+    key: accessAtKeypath<StoredDocuments<S>[name], SchemaPrimaryKey<S>[name]>
+    value: StoredDocuments<S>[name]
     indexes: {
-      [Index in SchemaIndexes<S>[name] & string]: Index extends `${infer inner}[]`
-        ? accessAtKeypath<Documents<S>[name], inner> extends unknown[]
-          ? accessAtKeypath<Documents<S>[name], inner>[number]
-          : never
-        : accessAtKeypath<Documents<S>[name], Index>
+      [Index in SchemaIndexes<S>[name] & string]: Index extends `${infer inner}[]` ? accessAtKeypath<StoredDocuments<S>[name], inner> extends unknown[] ? accessAtKeypath<StoredDocuments<S>[name], inner>[number] : never : accessAtKeypath<StoredDocuments<S>[name], Index>
     }
   }
-}>
+}
+
+export type SchemaToIDB<S extends DatabaseSchema> = IDBPDatabase<SchemaToIDBType<S>>

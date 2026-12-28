@@ -9,7 +9,7 @@ export type SearchConfig<Sch extends StandardSchemaV1> = {
       ? never
       : StandardSchemaV1.InferInput<Sch>,
     string | number | string[] | number[]
-  >
+  >[]
 
   /** Normalize search queries and search strings. For example, lowercase them */
   normalize?(string: string): MaybePromise<string>

@@ -7,8 +7,9 @@ import {
   keypaths,
   MaybePromise,
 } from "./utils"
-import { ReactivityAdapter } from "./reactivity"
+import { BuiltinReactivityAdapter, ReactivityAdapter } from "./reactivity"
 import { SearchConfig } from "./searching"
+import { nanoid } from "nanoid"
 
 /**
  * Overload for literal index tuples: infers each index as a literal string
@@ -21,7 +22,7 @@ export function table<
 >(config: {
   documents: O
   indexes: [primaryKey, ...indexes]
-  reactivity?: ReactivityAdapter<O, primaryKey, indexes[number]>
+  reactivity?: "none" | BuiltinReactivityAdapter | ReactivityAdapter
   search?: SearchConfig<O>
 }): Table<O, primaryKey, indexes[number]>
 export function table(config: any): any {
@@ -45,6 +46,10 @@ export class Table<
     const instance = new Table<Sch, PrimaryIndex, Index>(this.config)
     instance.#setup = setup
     return instance
+  }
+
+  get schema() {
+    return this.config.documents
   }
 
   // Does a key range search over the index
@@ -212,6 +217,20 @@ export class Table<
     return key as PrimaryKeyValue<Sch, PrimaryIndex>
   }
 
+  async add(
+    data: Omit<Stored<Sch>, PrimaryIndex>,
+  ): Promise<PrimaryKeyValue<Sch, PrimaryIndex>> {
+    const [pk] = this.config.indexes
+    const id = this.config.generateId?.() ?? nanoid()
+    // @ts-expect-error cant know that pk is a key path to a value
+    const PK = this.config.documents.get(...pk.split(".")) as Type
+
+    return this.put({
+      [pk]: PK.from(id),
+      ...data,
+    })
+  }
+
   async delete(key: KeyOrRange<Sch, PrimaryIndex>) {
     if (this.#txn && this.#txn.store.delete) {
       await this.#txn.store.delete(key)
@@ -366,7 +385,8 @@ export type TableConfig<
   index extends string,
 > = {
   documents: O
-  reactivity?: ReactivityAdapter<O, primaryKey, index>
+  reactivity?: BuiltinReactivityAdapter | ReactivityAdapter
+  generateId?: () => string
   indexes: [
     primaryKey & keypaths<Stored<O>, Indexable>,
     ...(index & IndexExpression<Stored<O>>)[],

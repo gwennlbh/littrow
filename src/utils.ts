@@ -59,14 +59,16 @@ export type filterObject<T, F> = T extends F
         }
     : never
 
-export type accessAtKeypath<obj, path extends string> =
-  path extends `${infer head}.${infer rest}`
-    ? head extends keyof obj
-      ? accessAtKeypath<obj[head], rest>
-      : never
-    : path extends keyof obj
-      ? obj[path]
-      : never
+export type accessAtKeypath<
+  obj,
+  path extends string,
+> = path extends `${infer head}.${infer rest}`
+  ? head extends keyof obj
+    ? accessAtKeypath<obj[head], rest>
+    : never
+  : path extends keyof obj
+    ? obj[path]
+    : never
 
 export function accessProperty<O, P extends keypaths<O, any>>(
   object: O,

@@ -4,7 +4,10 @@ import { SchemaToIDB } from "./littrow"
 import { DatabaseSchema } from "./schema"
 
 /**
- * A database migration.
+ * A database migration. `oldVersion` is the lowest database version to which
+ * this migration applies. Migrations run in ascending order when upgrading
+ * from that version. Fresh databases are initialized from the schema without
+ * running migrations.
  *
  * `do` is declared as a method (not a function property) so that TypeScript
  * uses bivariant parameter checking. This defers instantiation of
